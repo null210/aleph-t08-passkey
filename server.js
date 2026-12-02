@@ -20,6 +20,7 @@ const b64 = (u8) => Buffer.from(u8).toString('base64url');
 const unb64 = (s) => new Uint8Array(Buffer.from(s, 'base64url'));
 
 export const app = express();
+export default app; // Vercel이 server.js를 Express 진입점으로 자동 인식한다
 app.set('trust proxy', 1); // 배포 서비스의 프록시 뒤에서 실제 클라이언트 IP를 쓰기 위해
 app.use(express.json({ limit: '20kb' }));
 
@@ -189,6 +190,6 @@ app.delete('/api/passkeys/:id', ...guard(async (req, res) => {
   res.json({ ok: true });
 }));
 
-app.use(express.static('public'));
+app.use(express.static(fileURLToPath(new URL('./public', import.meta.url))));
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) app.listen(PORT, () => console.log(ORIGIN));

@@ -21,6 +21,7 @@ const b64 = (u8) => Buffer.from(u8).toString('base64url');
 const unb64 = (s) => new Uint8Array(Buffer.from(s, 'base64url'));
 
 export const app = express();
+app.set('trust proxy', 1); // 배포 서비스의 프록시 뒤에서 실제 클라이언트 IP를 쓰기 위해
 app.use(express.json({ limit: '20kb' }));
 
 const cookieSid = (req) => /(?:^|; )sid=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
@@ -89,23 +90,53 @@ app.post('/api/login/options', wrap(async (req, res) => {
   s.challenge = opts.challenge;
   res.json(opts);
 }));
-app.post('/api/login/verify', wrap(async (req, res) => {
-  const s = session(req, res);
-  const challenge = s.challenge; s.challenge = null; // 1회용
-  const hit = Object.values(db.users)
-    .flatMap((u) => u.passkeys.map((p) => [u, p]))
-    .find(([, p]) => p.id === req.body.id);
-  if (!challenge || !hit) return res.status(401).json({ error: '등록되지 않은 패스키입니다.' });
-  const [user, pk] = hit;
-  const { verified, authenticationInfo } = await verifyAuthenticationResponse({
-    response: req.body, expectedChallenge: challenge, expectedOrigin: ORIGIN, expectedRPID: RP_ID,
-    credential: { id: pk.id, publicKey: unb64(pk.publicKey), counter: pk.counter, transports: pk.transports },
-  });
-  if (!verified) return res.status(401).json({ error: '로그인 실패' });
-  pk.counter = authenticationInfo.newCounter; save();
-  s.userId = user.id;
-  res.json({ ok: true, name: user.name });
-}));
+// 로그인 실패 5회 제한: 같은 IP에서 5번 실패하면 15분간 잠근다.
+// shortcut: 서버 메모리·IP 기준, 서버를 여러 대로 늘리면 공유 저장소(DB/Redis)로 교체
+export const MAX_FAILS = 5;
+const LOCK_MS = 15 * 60 * 1000;
+const fails = new Map(); // ip -> { n, until }
+const failState = (ip) => {
+  const f = fails.get(ip);
+  if (f && f.n >= MAX_FAILS && Date.now() >= f.until) fails.delete(ip);
+  return fails.get(ip);
+};
+const addFail = (ip) => {
+  const f = fails.get(ip) ?? { n: 0 };
+  f.n += 1; f.until = Date.now() + LOCK_MS; fails.set(ip, f);
+};
+
+app.post('/api/login/verify', async (req, res) => {
+  const ip = req.ip;
+  const f = failState(ip);
+  if (f && f.n >= MAX_FAILS) {
+    return res.status(429).json({ error: `로그인에 ${MAX_FAILS}번 실패해 잠겼습니다. 15분 뒤 다시 시도하세요.` });
+  }
+  const fail = (code, msg) => {
+    addFail(ip);
+    const left = MAX_FAILS - fails.get(ip).n;
+    res.status(code).json({ error: left > 0 ? `${msg} (남은 시도 ${left}번)` : '로그인에 5번 실패해 15분간 잠겼습니다.' });
+  };
+  try {
+    const s = session(req, res);
+    const challenge = s.challenge; s.challenge = null; // 1회용
+    const hit = Object.values(db.users)
+      .flatMap((u) => u.passkeys.map((p) => [u, p]))
+      .find(([, p]) => p.id === req.body.id);
+    if (!challenge || !hit) return fail(401, '등록되지 않은 패스키입니다.');
+    const [user, pk] = hit;
+    const { verified, authenticationInfo } = await verifyAuthenticationResponse({
+      response: req.body, expectedChallenge: challenge, expectedOrigin: ORIGIN, expectedRPID: RP_ID,
+      credential: { id: pk.id, publicKey: unb64(pk.publicKey), counter: pk.counter, transports: pk.transports },
+    });
+    if (!verified) return fail(401, '로그인 실패');
+    pk.counter = authenticationInfo.newCounter; save();
+    fails.delete(ip);
+    s.userId = user.id;
+    res.json({ ok: true, name: user.name });
+  } catch (e) {
+    fail(401, '로그인 실패');
+  }
+});
 
 app.post('/api/logout', (req, res) => {
   sessions.delete(cookieSid(req));

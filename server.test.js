@@ -24,7 +24,8 @@ test('위조 쿠키로도 401', async () => {
   assert.equal(r.status, 401);
 });
 
-test('챌린지 없이 로그인 검증하면 거절', async () => {
-  const r = await fetch(base + '/api/login/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"id":"nope"}' });
-  assert.equal(r.status, 401);
+test('로그인 5번 실패하면 6번째는 429로 잠긴다', async () => {
+  const bad = () => fetch(base + '/api/login/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"id":"nope"}' });
+  for (let i = 0; i < 5; i++) assert.equal((await bad()).status, 401, `시도 ${i + 1}`);
+  assert.equal((await bad()).status, 429);
 });

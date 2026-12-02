@@ -1,1 +1,1 @@
-{"name":"t08-passkey","private":true,"type":"module","scripts":{"start":"node server.js","test":"node --test"},"dependencies":{"@simplewebauthn/browser":"^14.0.0","@simplewebauthn/server":"^14.1.0","express":"^5.3.0"}}
+{"name":"t08-passkey","private":true,"type":"module","scripts":{"start":"node server.js","test":"node --test"},"dependencies":{"@electric-sql/pglite":"^0.6.1","@simplewebauthn/browser":"^14.0.0","@simplewebauthn/server":"^14.1.0","express":"^5.3.0","pg":"^8.23.1"}}

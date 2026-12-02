@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DB_FILE = 'test-data.json';
+
 const { app } = await import('./server.js');
 const srv = app.listen(0);
 const base = `http://localhost:${srv.address().port}`;
-test.after(async () => { srv.close(); (await import('node:fs')).rmSync('test-data.json', { force: true }); });
+test.after(() => srv.close());
 
 test('공개 페이지는 로그인 없이 열린다', async () => {
   const r = await fetch(base + '/');

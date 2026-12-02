@@ -44,8 +44,8 @@ function writeSess(res, s) {
   res.setHeader('Set-Cookie', `s=${p}.${sign(p)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESS_MS / 1000}${SECURE}`);
 }
 
-const wrap = (fn) => (req, res) =>
-  Promise.resolve(fn(req, res)).catch((e) => res.status(400).json({ error: e.message }));
+const wrap = (fn) => (req, res, next) =>
+  Promise.resolve(fn(req, res, next)).catch((e) => res.status(400).json({ error: e.message }));
 
 const getUser = async (id) => {
   const u = (await query('select id, name, note from users where id=$1', [id])).rows[0];
